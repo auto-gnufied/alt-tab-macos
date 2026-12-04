@@ -145,6 +145,12 @@ class CliServer {
             return QaTelemetryDrain(v: TrackingTelemetryState.schemaVersion,
                 records: TrackingTelemetryRecorder.drain())
         }
+        if rawValue.hasPrefix("--qa-delay-ws-destroy=") {
+            let raw = rawValue.dropFirst("--qa-delay-ws-destroy=".count)
+            guard raw.isEmpty || UInt32(raw).map({ $0 > 0 }) == true else { return error }
+            WindowServerEvents.delayNextDestructionForQa = UInt32(raw)
+            return noOutput
+        }
         // **Fault injection: make an app look like one that never announces its window closes.** Takes a
         // comma-separated pid list and REPLACES the muted set; an empty value clears it. Its
         // `elementDestroyed` deliveries are then dropped on arrival, so the app never proves it delivers and
@@ -255,6 +261,7 @@ class CliServer {
                 focusedAt: w.focusedAt,
                 position: w.position,
                 size: w.size,
+                trackingSource: w.isWindowlessApp ? nil : w.trackingSource.rawValue,
                 axHash: w.axUiElement.map { Int(CFHash($0) % 100000) })
         }
         let groups = TabGroups.membersByGroup.map {
@@ -341,6 +348,7 @@ class CliServer {
                 thumbnailSize: view.thumbnail.isHidden ? nil : view.thumbnail.frame.size,
                 x: frame.origin.x, y: frame.origin.y, w: frame.size.width, h: frame.size.height,
                 thumbY: view.thumbnail.frame.origin.y, labelY: view.label.frame.origin.y,
+                visibleLabelX: view.label.isHidden ? nil : view.label.frame.minX, visibleLabelWidth: view.label.isHidden ? nil : view.label.frame.width,
                 row: window.rowIndex ?? -1,
                 pointerTarget: pointerTarget(view))
         }
@@ -471,6 +479,8 @@ class CliServer {
         var h: CGFloat
         var thumbY: CGFloat
         var labelY: CGFloat
+        var visibleLabelX: CGFloat?
+        var visibleLabelWidth: CGFloat?
         var row: Int
         /// Where to post a pointer event to land on the tile (`pointerTarget`); nil when it is not on screen.
         var pointerTarget: CGPoint?
@@ -540,6 +550,7 @@ class CliServer {
         var focusedAt: TimeInterval
         var position: CGPoint?
         var size: CGSize?
+        var trackingSource: String?
         var axHash: Int?
     }
     #endif

@@ -352,6 +352,23 @@ final class TestReducerRunnerTests: XCTestCase {
         s.frontmostPid = pid
     }
 
+    func testPendingTabScanUsesOnlyTheTitlesStillMissingFromItsWindow() {
+        var state = TrackedWindowState()
+        finderApp(&state)
+        let size = CGSize(width: 700, height: 500)
+        state.windows = [win(20, size: size, spaceIds: [1], title: "Sounds")]
+        let read = ReducerInput.titleAndTabsRead(wid: 20, tabTitles: ["Sounds", "Fonts", "Sounds"],
+                                                  tabGroupToken: 42, reconcileTabs: true, changedSoFar: false)
+        XCTAssertTrue(WindowEventReducer.reduce(&state, read).contains(.discoverInactiveTabs(requesterWid: 20)))
+        XCTAssertEqual(state.window(20)?.untrackedTabTitles.sorted(), ["Fonts", "Sounds"])
+        state.windows.append(win(21, size: size, spaceIds: [], title: "Fonts"))
+        _ = WindowEventReducer.reduce(&state, read)
+        XCTAssertEqual(state.window(20)?.untrackedTabTitles, ["Sounds"])
+        state.windows.append(win(22, size: size, spaceIds: [], title: "Sounds"))
+        XCTAssertFalse(WindowEventReducer.reduce(&state, read).contains(.discoverInactiveTabs(requesterWid: 20)))
+        XCTAssertEqual(state.window(20)?.untrackedTabTitles, [])
+    }
+
     private func win(_ wid: CGWindowID, size: CGSize, position: CGPoint = .zero, spaceIds: [UInt64],
                      borrowed: Bool = false, fullscreen: Bool = false, leftSpace: UInt64? = nil,
                      focus: Int = 0, title: String = "lwouis") -> TrackedWindow {
@@ -873,6 +890,68 @@ final class TestReducerRunnerTests: XCTestCase {
         ])
         XCTAssertEqual(harness.state.window(100)?.replacedByWid, 101)
         XCTAssertEqual(harness.state.window(101)?.replacedWid, 100)
+    }
+
+    func testOpeningAWindowJustAfterANewFinderTabKeepsTheWindowsSeparate() {
+        var s = state(windows: [window(91, title: "Recents", lastFocusOrder: 1),
+                                window(93, title: "Recents", spaceIds: [3])])
+        s.apps[500] = TrackedApp(state: ApplicationState(pid: 500, bundleIdentifier: "com.apple.finder",
+            localizedName: "Finder", isHidden: false), isActive: true)
+        s.formGroup([91, 93], representative: 93, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.windowCreated(wid: 94, now: 10, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 94, spaceId: 3, added: true, now: 10.01, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 93, spaceId: 3, added: false, now: 10.02, inSpaceTransition: false)),
+            .track(window(94, title: "Recents", spaceIds: [3])),
+            .input(.discoveryLanded(wid: 94, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [3], isOrderedIn: true,
+                                    tabTitles: ["Recents", "Recents", "Recents"], tabGroupToken: 221)),
+            .input(.windowCreated(wid: 95, now: 10.40, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 95, spaceId: 3, added: true, now: 10.41, inSpaceTransition: false)),
+            .track(window(95, title: "Recents", position: CGPoint(x: 712, y: 130), spaceIds: [3])),
+            .input(.discoveryLanded(wid: 95, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [3], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertNil(harness.state.groups.groupId(of: 95))
+        XCTAssertNil(harness.state.window(95)?.replacedWid)
+        harness.perform(.input(.attentionCommitted(wid: 95, observed: 95, at: 10.44)))
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 94)?.sorted(), [91, 93, 94])
+        XCTAssertNil(harness.state.groups.groupId(of: 95))
+    }
+
+    func testAnotherWindowLeavingAfterATabSwitchPreservesTheOriginalPair() {
+        var s = handoverState()
+        s.windows.append(window(102, spaceIds: [3], lastFocusOrder: 2))
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 101, spaceId: 3, added: true, now: 10.01, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 102, spaceId: 3, added: false, now: 10.40, inSpaceTransition: false)),
+        ])
+        XCTAssertEqual(harness.state.window(101)?.replacedWid, 100)
+        XCTAssertNil(harness.state.window(102)?.replacedByWid)
+    }
+
+    func testUndiscoveredTabKeepsItsOwnGroupWhenAnotherWindowLeaves() {
+        let otherFrame = CGPoint(x: 712, y: 130)
+        var s = state(windows: [window(100, spaceIds: [3]), window(101, lastFocusOrder: 1),
+                                window(200, position: otherFrame, spaceIds: [3], lastFocusOrder: 2),
+                                window(201, position: otherFrame, lastFocusOrder: 3)])
+        s.formGroup([100, 101], representative: 100, reason: "test")
+        s.formGroup([200, 201], representative: 200, reason: "test")
+        let harness = TestReducerRunner(initial: s)
+        harness.run([
+            .input(.windowCreated(wid: 900, now: 10, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 900, spaceId: 3, added: true, now: 10.01, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 100, spaceId: 3, added: false, now: 10.02, inSpaceTransition: false)),
+            .input(.spaceMembershipChanged(wid: 200, spaceId: 3, added: false, now: 10.04, inSpaceTransition: false)),
+            .track(window(900, spaceIds: [3])),
+            .input(.discoveryLanded(wid: 900, accepted: true, newlyTracked: true, adoptedAsInactiveTab: false,
+                                    queriedSpaceIds: [3], isOrderedIn: true, tabTitles: nil, tabGroupToken: nil)),
+        ])
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 900)?.sorted(), [100, 101, 900])
+        XCTAssertEqual(harness.state.groups.siblingWids(of: 200)?.sorted(), [200, 201])
     }
 
     /// Time-pairing alone crosses wires between apps — one app's tab backgrounding while another's window

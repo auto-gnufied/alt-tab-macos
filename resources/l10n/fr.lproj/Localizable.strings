@@ -269,7 +269,6 @@
 "Show only %@ windows (active app)" = "Afficher uniquement les fenêtres de %@ (app active)";
 "Show separate window for each tab" = "Afficher une fenêtre séparée pour chaque onglet";
 "Show single window for all tabs" = "Afficher une seule fenêtre pour tous les onglets";
-"Show the search hint" = "Afficher le conseil de recherche";
 "Show titles" = "Afficher les titres";
 "Show windows from applications" = "Afficher les fenêtres des applications";
 "Show windows from screens" = "Afficher les fenêtres des écrans";
@@ -347,6 +346,7 @@
 "Window previews" = "Aperçus de fenêtre";
 "Window Title" = "Titre de fenêtre";
 "Window title contains" = "Le titre de la fenêtre contient";
+"Window title does not contain" = "Le titre de la fenêtre ne contient pas";
 "Windows under the cursor" = "Fenêtres sous le curseur";
 "Windows will show as app icons" = "Les fenêtres s'afficheront sous forme d'icônes d'app";
 "With Pro" = "Avec Pro";

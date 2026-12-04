@@ -269,7 +269,6 @@
 "Show only %@ windows (active app)" = "Show only %@ windows (active app)";
 "Show separate window for each tab" = "Show separate window for each tab";
 "Show single window for all tabs" = "Show single window for all tabs";
-"Show the search hint" = "Show the search hint";
 "Show titles" = "Show titles";
 "Show windows from applications" = "Show windows from applications";
 "Show windows from screens" = "Show windows from screens";
@@ -347,6 +346,7 @@
 "Window previews" = "Window previews";
 "Window Title" = "Window Title";
 "Window title contains" = "Window title contains";
+"Window title does not contain" = "Window title does not contain";
 "Windows under the cursor" = "Windows under the cursor";
 "Windows will show as app icons" = "Windows will show as app icons";
 "With Pro" = "With Pro";

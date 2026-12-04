@@ -38,6 +38,7 @@ class TrackedWindowStateBridge {
             effects += WindowEventReducer.reduce(&state, committed)
         }
         apply(state)
+        if case .spacesSynced = input { AttentionEngine.spacesUpdated() }
         execute(effects)
         logDecisions(input, effects)
     }
@@ -182,10 +183,8 @@ class TrackedWindowStateBridge {
                 Applications.updateWindowStatesViaWindowServer(wids)
             case .queryWindowServerStateLater(let wids):
                 WindowServerEvents.requeryLater(wids)
-            case .discoverInactiveTabs(let pid, let untrackedTitles, let requesterWid):
-                if let app = Applications.list.first(where: { $0.pid == pid }) {
-                    Applications.discoverInactiveTabs(app, untrackedTitles, requesterWid)
-                }
+            case .discoverInactiveTabs(let requesterWid):
+                Applications.discoverInactiveTabs(requesterWid)
             case .applyFocus(let wid):
                 if let w = Windows.byWindowId[wid] {
                     w.application.focusedWindow = w
@@ -235,7 +234,7 @@ class TrackedWindowStateBridge {
                     DispatchQueue.main.async { app.addWindowlessWindowIfNeeded() }
                 }
             case .readFocusedWindowOnActivation(let pid):
-                WindowServerEvents.readFocusedWindowOnActivation(pid)
+                AttentionEngine.readOnActivation(pid)
             case .checkShortcutsForFocusedWindow:
                 if let frontmostPid = Applications.frontmostPid,
                    let frontmostApp = Applications.findOrCreate(frontmostPid),

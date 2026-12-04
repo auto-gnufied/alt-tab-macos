@@ -425,14 +425,15 @@ enum WindowEventReducer {
     /// Finder can publish two new fullscreen surfaces for one tab while the WindowServer handover has room
     /// to remember only the latest join. The semantic focus answer names the real destination after its model
     /// object exists but before `discoveryLanded`; use the still-held outgoing representative to settle that
-    /// ambiguous physical pair atomically. The hold and shared Space are the in-flight handover proof.
+    /// ambiguous physical pair atomically. A held tab already drawn by another representative has completed
+    /// its switch and cannot hand the group to a newly focused window.
     private static func inheritHeldGroupAtAttention(_ state: inout TrackedWindowState,
                                                     target: CGWindowID) -> [ReducerEffect] {
         guard state.groups.groupId(of: target) == nil, let incoming = state.window(target) else { return [] }
         let incomingSpaces = Set(incoming.spaceIds)
         guard !incomingSpaces.isEmpty,
               let outgoing = state.held.compactMap({ state.window($0) }).filter({ candidate in
-                  candidate.wid != target && candidate.pid == incoming.pid
+                  candidate.wid != target && candidate.pid == incoming.pid && !state.isTabbed(candidate)
                       && (!incomingSpaces.isDisjoint(with: candidate.spaceIds)
                           || candidate.lastLeftSpaceId.map(incomingSpaces.contains) == true)
               }).min(by: { $0.lastFocusOrder < $1.lastFocusOrder }),
@@ -533,20 +534,20 @@ enum WindowEventReducer {
         guard let other = opposite, other.wid != wid, now - other.at < recentPairingWindow else { return }
         let leftWid = added ? other.wid : wid
         let joinedWid = added ? wid : other.wid
-        guard let leftIndex = state.windowIndex(leftWid) else {
-            // the LEAVING half is untracked: remember the edge for its discovery, if it ever comes
-            if state.window(joinedWid) != nil {
-                state.carried.pendingHandoverEdge[leftWid] = .init(partnerWid: joinedWid, pendingSideJoined: false)
-            }
-            return
-        }
-        guard let joinedIndex = state.windowIndex(joinedWid) else {
+        switch (state.windowIndex(leftWid), state.windowIndex(joinedWid)) {
+        case let (leftIndex?, joinedIndex?):
+            guard state.windows[leftIndex].pid == state.windows[joinedIndex].pid else { return }
+            state.windows[leftIndex].replacedByWid = joinedWid
+            state.windows[joinedIndex].replacedWid = leftWid
+        case (_?, nil):
             state.carried.pendingHandoverEdge[joinedWid] = .init(partnerWid: leftWid, pendingSideJoined: true)
-            return
+        case (nil, _?):
+            state.carried.pendingHandoverEdge[leftWid] = .init(partnerWid: joinedWid, pendingSideJoined: false)
+        case (nil, nil): return
         }
-        guard state.windows[leftIndex].pid == state.windows[joinedIndex].pid else { return }
-        state.windows[leftIndex].replacedByWid = joinedWid
-        state.windows[joinedIndex].replacedWid = leftWid
+        // A separate Finder window can open within the pairing window of a completed tab switch.
+        state.carried.lastSpaceJoin.removeValue(forKey: spaceId)
+        state.carried.lastSpaceLeave.removeValue(forKey: spaceId)
     }
 
     /// Apply a handover edge that was recorded while this wid was still untracked (a minted tab switch). The
@@ -740,6 +741,7 @@ enum WindowEventReducer {
             } else if now - state.carried.lastUntrackedVisibleSpaceJoinAt < recentPairingWindow,
                let joiner = state.carried.lastUntrackedVisibleSpaceJoinWid, joiner != wid,
                state.carried.untrackedJoinedSpace[joiner] == spaceId,
+               state.carried.pendingGroupInheritance[joiner] == nil,
                state.window(joiner) == nil {
                 let members = state.groups.siblingWids(of: wid) ?? [wid]
                 state.carried.pendingGroupInheritance[joiner] = members
@@ -898,11 +900,8 @@ enum WindowEventReducer {
         state.windows.filter { $0.spaceIds.contains { state.visibleSpaces.contains($0) } }.compactMap { $0.wid }
     }
 
-    /// An app became frontmost (NSWorkspace — no WS equivalent). It names an app and nothing else: the 808s
-    /// macOS emits alongside it fire once per on-Space window, which is a set rather than an answer, so which
-    /// window the user landed on can only come from the app. `AttentionModel` reuses that app's last answer,
-    /// or requests one bounded `kAXFocusedWindow` read when it has no answer yet — unless an answer is
-    /// already on its way because AltTab asked this app for the switch, and then it waits for that one.
+    /// A process activation orders a windowless entry directly. For real windows, AttentionModel
+    /// reconciles the app's reported focused window with the incoming observations.
     private static func appActivated(_ state: inout TrackedWindowState, pid: pid_t) -> [ReducerEffect] {
         state.frontmostPid = pid
         guard let changed = state.noteWindowlessFocus(pid, at: state.now) else { return [] }
@@ -1845,6 +1844,7 @@ enum WindowEventReducer {
         guard let i = state.windowIndex(wid) else { return false }
         let before = state.windows[i].tabCount
         if observation != .unknown { state.windows[i].tabGroupObservation = observation }
+        if observation == .standalone { state.windows[i].untrackedTabTitles = [] }
         if let titles = observation.titles, titles.count > 1 {
             state.windows[i].tabCount = titles.count
         } else if observation == .standalone, state.groups.groupId(of: wid) == nil {
@@ -1875,7 +1875,8 @@ enum WindowEventReducer {
             effects.append(.log("updateState active#\(activeWid ?? 0) nilTitles keptGroup siblings=\(siblings)"))
             return (changed, effects)
         }
-        guard let activeWid, let active = state.window(activeWid) else { return (changed, effects) }
+        guard let activeWid, let index = state.windowIndex(activeWid) else { return (changed, effects) }
+        let active = state.windows[index]
         let pid = active.pid
         // BEFORE the projection, so this read's own token is what the kernel compares against. Recorded on
         // every read that names a tab group, which is how membership accrues: each tab hands out the same
@@ -1896,8 +1897,9 @@ enum WindowEventReducer {
         // list so normal discovery never finds them — that's why a tabbed window shows only its focused tab
         // until you click another. The inactive tab's accessibility element is still reachable, so discover
         // it from there.
+        state.windows[index].untrackedTabTitles = match.untrackedTitles
         if !match.untrackedTitles.isEmpty {
-            effects.append(.discoverInactiveTabs(pid: pid, untrackedTitles: match.untrackedTitles, requesterWid: activeWid))
+            effects.append(.discoverInactiveTabs(requesterWid: activeWid))
         }
         // A group of ONE is not a group. With nothing matched, this window's other tabs simply aren't tracked
         // yet (they're in `untrackedTitles`, being discovered right now), so a self-only membership states

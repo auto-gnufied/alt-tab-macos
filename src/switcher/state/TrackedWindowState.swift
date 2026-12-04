@@ -110,6 +110,8 @@ struct TrackedWindow: Equatable {
     /// The last completed AX tab-bar read. `unknown` means no answer was obtained and must never be folded
     /// into `standalone`; the latter is an actual successful read which found no AXTabGroup.
     var tabGroupObservation = TabGroupObservation.unknown
+    /// The latest sibling match can resolve a request before its throttled scan runs.
+    var untrackedTabTitles = [String]()
     /// The last direct Space-membership answer. The displayed `spaceIds` may still be a borrowed tab Space,
     /// so this preserves whether CGS actually answered independently of the derived presentation value.
     var spaceMembershipObservation = SpaceMembershipObservation.unavailable
@@ -491,7 +493,7 @@ struct TrackedWindowState: Equatable {
         /// joined another Space first, which is what a fullscreen transition looks like. Only the Space it is
         /// leaving tells them apart.
         var untrackedJoinedSpace = [CGWindowID: UInt64]()
-        /// Per Space, the most recent JOIN and LEAVE — the raw material of the handover edge. Two tables rather
+        /// Per Space, the most recent unpaired JOIN and LEAVE — the raw material of the handover edge. Two tables rather
         /// than one because the halves race: whichever lands first waits here for the other, so the pairing is
         /// order-independent by construction (the `HandoverOrder` fuzz axis keeps both directions honest).
         /// Keyed by Space, because that is what makes the two events one event: a window took another's PLACE.
@@ -621,12 +623,19 @@ struct TrackedWindowState: Equatable {
 
     /// A placeholder represents the same app after its last window disappears. Inherit the existing
     /// evidence rather than inventing a new focus time; a close can land after the user switched away.
-    mutating func inheritWindowlessFocus(_ id: String, replacing removed: [TrackedWindow] = []) {
+    mutating func inheritWindowlessFocus(_ id: String, replacing removed: [TrackedWindow] = [],
+                                        previousWindowlessFocus: TimeInterval = 0) {
         guard let i = windows.firstIndex(where: { $0.id == id && $0.isWindowlessApp }) else { return }
         let pid = windows[i].pid
         let departed = removed.filter { $0.pid == pid && !$0.isWindowlessApp }
         let candidates = departed.isEmpty ? windows.filter { $0.pid == pid && !$0.isWindowlessApp } : departed
-        guard let previous = candidates.min(by: { $0.lastFocusOrder < $1.lastFocusOrder }) else { return }
+        guard let previous = candidates.min(by: { $0.lastFocusOrder < $1.lastFocusOrder }),
+              previous.focusedAt >= previousWindowlessFocus else {
+            guard previousWindowlessFocus > 0 else { return }
+            windows[i].focusedAt = previousWindowlessFocus
+            _ = recomputeFocusRanks()
+            return
+        }
         let removedBefore = departed.isEmpty ? 0 : removed.filter { $0.lastFocusOrder < previous.lastFocusOrder }.count
         // An earlier app replaced during the same bulk close still occupies one slot.
         let restoredBefore = departed.isEmpty ? 0 : windows.filter { w in
@@ -1028,10 +1037,8 @@ enum ReducerEffect: Equatable {
     case queryWindowServerState(wids: [CGWindowID])
     /// the same query, after the length of an OS animation (`WindowServerEvents.requeryLater`)
     case queryWindowServerStateLater(wids: [CGWindowID])
-    /// brute-force an app for inactive-tab windows (`Applications.discoverInactiveTabs`). `requesterWid` is
-    /// the window whose AXTabGroup named the missing titles — the scan needs it to reject a candidate that is
-    /// plainly another window's tab (`BruteForceWindowMatch.isPlausibleInactiveTab`).
-    case discoverInactiveTabs(pid: pid_t, untrackedTitles: [String], requesterWid: CGWindowID)
+    /// Schedule a scan for this window's current missing tabs. Another read can complete its group first.
+    case discoverInactiveTabs(requesterWid: CGWindowID)
     /// set `application.focusedWindow`, re-check shortcut disabling, capture the frontmost in background —
     /// the trio every focus-bump site fires
     case applyFocus(CGWindowID)

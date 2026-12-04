@@ -269,7 +269,6 @@
 "Show only %@ windows (active app)" = "Tampilkan hanya jendela %@ (aplikasi aktif)";
 "Show separate window for each tab" = "Tampilkan jendela terpisah untuk setiap tab";
 "Show single window for all tabs" = "Tampilkan satu jendela untuk semua tab";
-"Show the search hint" = "Tampilkan petunjuk pencarian";
 "Show titles" = "Tampilkan judul";
 "Show windows from applications" = "Tampilkan jendela dari aplikasi";
 "Show windows from screens" = "Tampilkan jendela dari layar";
@@ -347,6 +346,7 @@
 "Window previews" = "Pratinjau jendela";
 "Window Title" = "Judul Jendela";
 "Window title contains" = "Judul jendela mengandung";
+"Window title does not contain" = "Judul jendela tidak mengandung";
 "Windows under the cursor" = "Jendela di bawah kursor";
 "Windows will show as app icons" = "Jendela akan ditampilkan sebagai ikon aplikasi";
 "With Pro" = "Dengan Pro";

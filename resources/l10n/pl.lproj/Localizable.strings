@@ -269,7 +269,6 @@
 "Show only %@ windows (active app)" = "Pokaż tylko okna %@ (aktywna aplikacja)";
 "Show separate window for each tab" = "Pokaż osobne okno dla każdej karty";
 "Show single window for all tabs" = "Pokaż pojedyncze okno dla wszystkich kart";
-"Show the search hint" = "Pokazuj podpowiedź wyszukiwania";
 "Show titles" = "Pokaż tytuły";
 "Show windows from applications" = "Pokaż okna z aplikacji";
 "Show windows from screens" = "Pokaż okna z ekranów";
@@ -347,6 +346,7 @@
 "Window previews" = "Podglądy okien";
 "Window Title" = "Tytuł okna";
 "Window title contains" = "Tytuł okna zawiera";
+"Window title does not contain" = "Tytuł okna nie zawiera";
 "Windows under the cursor" = "Okna pod kursorem";
 "Windows will show as app icons" = "Okna będą wyświetlane jako ikony aplikacji";
 "With Pro" = "Z Pro";

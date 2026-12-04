@@ -269,7 +269,6 @@
 "Show only %@ windows (active app)" = "只顯示 %@ 的視窗（使用中的 App）";
 "Show separate window for each tab" = "為每個分頁顯示獨立視窗";
 "Show single window for all tabs" = "為所有分頁顯示單一視窗";
-"Show the search hint" = "顯示搜尋提示";
 "Show titles" = "顯示標題";
 "Show windows from applications" = "顯示來自應用程式的視窗";
 "Show windows from screens" = "顯示來自螢幕的視窗";
@@ -347,6 +346,7 @@
 "Window previews" = "視窗預覽";
 "Window Title" = "視窗標題";
 "Window title contains" = "視窗標題包含";
+"Window title does not contain" = "視窗標題不包含";
 "Windows under the cursor" = "游標下方的視窗";
 "Windows will show as app icons" = "視窗將顯示為 App 圖像";
 "With Pro" = "使用 Pro";
